@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>開発計画AIインポーター</title>
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- html2canvas for capturing HTML as an image -->
+    <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.0.0-rc.5/dist/html2canvas.min.js"></script>
+    <!-- jsPDF for creating PDF documents -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <style>
+        /* General body styling for a clean background and centered layout */
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        /*
+        The main container is now responsive but also has a fixed width for PDF generation.
+        The fixed width is based on A3 landscape dimensions in pixels.
+        A3 (420mm x 297mm) -> (1190.55pt x 841.89pt) which is ~1587px x 1123px.
+        We'll use a slightly larger size to be safe.
+        */
+        .pdf-page {
+            width: 1684px;
+            height: auto; /* Height adjusts to content */
+            background-color: white;
+            padding: 2rem;
+            border-radius: 1rem;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1);
+            margin-top: 0;
+            margin-bottom: 2rem;
+            overflow: hidden;
+            position: relative;
+        }
+
+        /* Base font size for the document */
+        .pdf-page, #image-preview {
+            font-size: 12px;
+        }
+
+        /* Specific styling for the main document title */
+        h1 {
+            font-size: 3rem;
+        }
+
+        /* Heading font size remains the same */
+        h2 {
+            font-size: 1.125rem;
+        }
+
+        /* Styling for the info table */
+        table {
+            width: 550px; /* Reduced width for a more compact table */
+            margin: 0;
+            border-collapse: collapse;
+            margin-top: 0.5rem;
+            margin-bottom: 0.5rem;
+        }
+        th, td {
+            border: 1px solid #333;
+            padding: 0.4rem; /* Increased padding for more row space */
+            text-align: left;
+            vertical-align: top;
+        }
+        /* Style for the first column of the table (the labels) */
+        td:first-child {
+            background-color: #e5e7eb;
+            font-weight: 600;
+            width: 30%;
+        }
+        /* Make horizontal border of first column black */
+        tr:not(:last-child) td:first-child {
+            border-bottom: 1px solid #333;
+        }
+
+        /* Reduce font size for table text */
+        table td, table th {
+            font-size: 10px;
+        }
+
+        /* Styling for the map container */
+        .map-container {
+            position: relative;
+            height: 350px;
+            overflow: hidden;
+            border-radius: 0.5rem;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            margin-top: 1rem;
+            margin-bottom: 0;
+        }
+        /* Ensure iframe fills the entire container */
+        .map-container iframe {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Flexbox for a 2x2 layout of map iframes */
+        .map-group {
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+            margin-top: 2rem;
+        }
+        /* Use space-around to create space between the maps */
+        .map-group-top, .map-group-bottom {
+            display: flex;
+            flex-direction: row;
+            justify-content: space-around;
+            gap: 10px;
+        }
+        .map-group-top .map-container, .map-group-bottom .map-container {
+            width: 550px;
+            height: 350px;
+        }
+
+        /* Separate container for buttons so they are not captured */
+        #button-container {
+            margin-bottom: 2rem;
+            text-align: center;
+        }
+
+        /* Input form styling */
+        #input-form {
+            width: 550px;
+            background-color: white;
+            padding: 1.5rem;
+            border-radius: 1rem;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+            margin-bottom: 2rem;
+        }
+        .input-group {
+            margin-bottom: 0.75rem;
+        }
+        .input-group label {
+            display: block;
+            font-size: 0.875rem;
+            font-weight: 600;
+            color: #4b5563;
+            margin-bottom: 0.25rem;
+        }
+        .input-group input, .input-group textarea {
+            width: 100%;
+            padding: 0.5rem;
+            border: 1px solid #d1d5db;
+            border-radius: 0.375rem;
+            font-size: 0.875rem;
+            transition: border-color 0.3s;
+        }
+        .input-group input:focus, .input-group textarea:focus {
+            outline: none;
+            border-color: #6366f1;
+        }
+        
+        /* Custom file input button styling to make it clickable */
+        .custom-file-input-wrapper {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+            height: 120px;
+            border: 2px dashed #d1d5db;
+            border-radius: 0.375rem;
+            background-color: #fff;
+            color: #4b5563;
+            transition: background-color 0.3s, border-color 0.3s;
+            position: relative;
+            cursor: pointer;
+        }
+
+        .custom-file-input-wrapper:hover,
+        .custom-file-input-wrapper.drag-over {
+            background-color: #f9fafb;
+            border-color: #6366f1;
+        }
+
+        .custom-file-input-wrapper input[type="file"] {
+            position: absolute;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            opacity: 0;
+            cursor: pointer;
+        }
+
+        .file-icon {
+            font-size: 2rem;
+            color: #9ca3af;
+            margin-bottom: 0.5rem;
+        }
+
+        /* Loading indicator for API calls */
+        .loading-indicator {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(255, 255, 255, 0.8);
+            z-index: 100;
+            border-radius: 1rem;
+        }
+
+        .spinner {
+            border: 4px solid rgba(0, 0, 0, 0.1);
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            border-left-color: #6366f1;
+            animation: spin 1s ease infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="bg-gray-100 flex flex-col items-center">
+
+    <!-- Input form for editing content -->
+    <div id="input-form">
+        <h2 class="text-xl font-bold mb-4">PDFから開発計画情報へ変換（AI活用）</h2>
+        <p class="text-sm text-gray-600 mb-2">PDFファイルもしくは画像ファイル（JPEG, PNG等）を選択するか、下のエリアにドラッグ＆ドロップしてください。</p>
+        <div class="input-group">
+            <div class="custom-file-input-wrapper" id="drop-area">
+                <span class="file-icon">📁</span>
+                <span id="file-name-display">ファイルを選択...</span>
+                <input type="file" id="image-file-input" accept=".jpg, .jpeg, .png, .pdf" />
+            </div>
+        </div>
+        <button id="extract-button" class="bg-indigo-600 text-white font-bold py-2 px-4 rounded-lg hover:bg-indigo-700 transition duration-300 shadow-md w-full mt-2">
+            AIで抽出
+        </button>
+        <div id="loading-message" class="hidden text-center text-sm text-gray-600 mt-2">AIが画像を解析中です...</div>
+        <div id="error-message" class="hidden text-center text-sm text-red-600 mt-2"></div>
+    </div>
+
+    <!-- Container for the button, placed outside the printable area -->
+    <div id="button-container">
+        <!-- Button to trigger the PDF capture function -->
+        <button id="capture-pdf-button" class="bg-indigo-600 text-white font-bold py-2 px-4 rounded-lg hover:bg-indigo-700 transition duration-300 shadow-md mt-4">
+            PDFを保存
+        </button>
+    </div>
+
+    <!-- PDF Page 1 Container -->
+    <div id="page1" class="pdf-page rounded-2xl flex flex-col items-center max-w-7xl w-full mx-auto">
+        <!-- AI Loading Indicator -->
+        <div id="loading-overlay" class="loading-indicator hidden">
+            <div class="spinner"></div>
+        </div>
+
+        <!-- Document Header Section -->
+        <div class="flex flex-col items-start mb-4 w-full">
+            <div class="flex items-center">
+                <h1 class="font-extrabold text-left text-gray-800 text-3xl">開発計画情報</h1>
+                <span class="text-xs text-gray-500 whitespace-nowrap mt-2 ml-4">※本資料は広告ではありません。</span>
+            </div>
+        </div>
+
+        <!-- Property Info Table Section -->
+        <div id="property-table-container" class="w-full">
+            <div class="flex justify-between items-center mb-1">
+                <h2 class="font-semibold text-gray-700 text-left mt-0 mb-0">敷地概要</h2>
+                <div class="text-right text-xs text-gray-600">
+                    <span id="submission-date">提出日：　　　年　　月　　日</span>
+                </div>
+            </div>
+            <table>
+                <tbody>
+                    <tr><td>物件所在地</td><td id="td-location"></td></tr>
+                    <tr><td>地積（公簿）</td><td id="td-area"></td></tr>
+                    <tr><td>地目・現況</td><td id="td-status"></td></tr>
+                    <tr><td>間口・奥行</td><td id="td-frontage"></td></tr>
+                    <tr><td>道路名称・幅員</td><td id="td-road"></td></tr>
+                </tbody>
+            </table>
+
+            <h2 class="font-semibold text-gray-700 text-left mt-1 -mb-1">法令制限</h2>
+            <table>
+                <tbody>
+                    <tr><td>用途地域</td><td id="td-zoning"></td></tr>
+                    <tr><td>建ぺい率/容積率</td><td id="td-coverage"></td></tr>
+                    <tr><td>高さ制限</td><td id="td-height"></td></tr>
+                    <tr><td>防火指定</td><td id="td-fire_protection"></td></tr>
+                    <tr><td>その他制限</td><td id="td-other_restrictions"></td></tr>
+                </tbody>
+            </table>
+
+            <h2 class="font-semibold text-gray-700 text-left mt-1 mb-1">調査項目・設備</h2>
+            <table>
+                <tbody>
+                    <tr><td>電気</td><td id="td-electricity"></td></tr>
+                    <tr><td>ガス</td><td id="td-gas"></td></tr>
+                    <tr><td>上下水</td><td id="td-water"></td></tr>
+                    <tr><td>備考</td><td id="td-notes"></td></tr>
+                </tbody>
+            </table>
+        </div>
+        
+        <!-- Spacing to expand the height of container 1 -->
+        <div class="h-12 w-full my-4"></div>
+
+        <!-- Disclaimer Section -->
+        <div class="text-[10px] text-gray-600 mt-2 leading-relaxed w-full">
+            <p>※１&nbsp;&nbsp;本資料は、弊社の開発企画にあたり、市場調査目的で作成したものです。</p>
+            <p>※２&nbsp;&nbsp;開発計画を実施する場合は、各法令（都市計画法・建築基準法等）の許可等を受けることが必要です。</p>
+            <p>※３&nbsp;&nbsp;現状、上記各法令に係る許可等は受けておらず、また、当該許可等を将来受けられるとは限りません。</p>
+            <p>※４&nbsp;&nbsp;本調査に係る開発計画等を実施することを保証するものではありません。</p>
+            <p>※５&nbsp;&nbsp;本調査に係る開発計画等を実施する場合においても、当該計画に係る物件の取引について何ら特別の取扱いをするものではありません。</p>
+            <p>※６&nbsp;&nbsp;優先交渉権等を付与するものではありません。</p>
+            <p>※７&nbsp;&nbsp;本資料は提出日時点の法令等に基づいて作成しているため、法令等の改正により内容に変更が生じる場合があります。</p>
+        </div>
+    </div>
+
+    <!-- PDF Page 2 Container -->
+    <div id="page2" class="pdf-page rounded-2xl flex flex-col items-center max-w-7xl w-full mx-auto">
+        <!-- Main map group container for the 4 map iframes -->
+        <div class="map-group">
+            <div class="map-group-top">
+                <!-- Wide area map 1 with a specific zoom level (z=9) -->
+                <div class="space-y-2">
+                    <h2 class="font-semibold text-gray-700">所在地地図（広域図）</h2>
+                    <div class="map-container">
+                        <iframe id="map1"
+                            src="https://maps.google.com/maps?q=&z=9&output=embed"
+                            width="450"
+                            height="450"
+                            style="border:0;"
+                            allowfullscreen=""
+                            loading="lazy"
+                            referrerpolicy="no-referrer-when-downgrade"
+                        ></iframe>
+                    </div>
+                </div>
+
+                <!-- Detailed map with a specific zoom level (z=18) -->
+                <div class="space-y-2">
+                    <h2 class="font-semibold text-gray-700">所在地地図（詳細図）</h2>
+                    <div class="map-container">
+                        <iframe id="map2"
+                            src="https://maps.google.com/maps?q=&z=18&output=embed"
+                            width="450"
+                            height="450"
+                            style="border:0;"
+                            allowfullscreen=""
+                            loading="lazy"
+                            referrerpolicy="no-referrer-when-downgrade"
+                        ></iframe>
+                    </div>
+                </div>
+            </div>
+
+            <div class="map-group-bottom">
+                <!-- Wide area map 2 with a specific zoom level (z=14) -->
+                <div class="space-y-2">
+                    <h2 class="font-semibold text-gray-700">所在地地図（広域図２）</h2>
+                    <div class="map-container">
+                        <iframe id="map3"
+                            src="https://maps.google.com/maps?q=&z=14&output=embed"
+                            width="450"
+                            height="450"
+                            style="border:0;"
+                            allowfullscreen=""
+                            loading="lazy"
+                            referrerpolicy="no-referrer-when-downgrade"
+                        ></iframe>
+                    </div>
+                </div>
+
+                <!-- Aerial map (t=k for satellite view) -->
+                <div class="space-y-2">
+                    <h2 class="font-semibold text-gray-700">航空写真</h2>
+                    <div class="map-container">
+                        <iframe id="map4"
+                            src="https://maps.google.com/maps?q=&z=18&t=k&output=embed"
+                            width="450"
+                            height="450"
+                            style="border:0;"
+                            allowfullscreen=""
+                            loading="lazy"
+                            referrerpolicy="no-referrer-when-downgrade"
+                        ></iframe>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const fileInput = document.getElementById('image-file-input');
+            const extractButton = document.getElementById('extract-button');
+            const loadingOverlay = document.getElementById('loading-overlay');
+            const loadingMessage = document.getElementById('loading-message');
+            const errorMessage = document.getElementById('error-message');
+            const fileNameDisplay = document.getElementById('file-name-display');
+            const dropArea = document.getElementById('drop-area');
+            
+            const fieldMap = {
+                '物件所在地': document.getElementById('td-location'),
+                '地積（公簿）': document.getElementById('td-area'),
+                '地目・現況': document.getElementById('td-status'),
+                '間口・奥行': document.getElementById('td-frontage'),
+                '道路名称・幅員': document.getElementById('td-road'),
+                '用途地域': document.getElementById('td-zoning'),
+                '建ぺい率/容積率': document.getElementById('td-coverage'),
+                '高さ制限': document.getElementById('td-height'),
+                '防火指定': document.getElementById('td-fire_protection'),
+                'その他制限': document.getElementById('td-other_restrictions'),
+                '電気': document.getElementById('td-electricity'),
+                'ガス': document.getElementById('td-gas'),
+                '上下水': document.getElementById('td-water'),
+                '備考': document.getElementById('td-notes')
+            };
+            const submissionDateSpan = document.getElementById('submission-date');
+
+            const maps = ['map1', 'map2', 'map3', 'map4'];
+            let uploadedImageBase64 = null;
+            let uploadedImageMimeType = null;
+
+            // Function to reset the document content to its initial state
+            function resetDocument() {
+                // Reset file input
+                fileInput.value = '';
+                fileNameDisplay.textContent = 'ファイルを選択...';
+
+                // Reset table data
+                for (const key in fieldMap) {
+                    fieldMap[key].textContent = 'ー';
+                }
+
+                // Reset submission date to its initial placeholder
+                submissionDateSpan.textContent = '提出日：　　　年　　月　　日';
+
+                // Reset maps to a default view (e.g., no location set)
+                maps.forEach(mapId => {
+                    const mapElement = document.getElementById(mapId);
+                    if (mapElement) {
+                        const url = new URL(mapElement.src);
+                        url.searchParams.set('q', '');
+                        mapElement.src = url.toString();
+                    }
+                });
+
+                // Clear uploaded image data
+                uploadedImageBase64 = null;
+                uploadedImageMimeType = null;
+
+                // Hide error message
+                errorMessage.classList.add('hidden');
+            }
+            
+            // Function to process a file
+            function processFile(file) {
+                if (file) {
+                    fileNameDisplay.textContent = file.name;
+                    const reader = new FileReader();
+                    reader.onload = (e) => {
+                        const dataUrl = e.target.result;
+                        const base64Data = dataUrl.split(',')[1];
+                        const mimeType = dataUrl.split(';')[0].split(':')[1];
+                        uploadedImageBase64 = base64Data;
+                        uploadedImageMimeType = mimeType;
+                        errorMessage.classList.add('hidden');
+                    };
+                    reader.readAsDataURL(file);
+                } else {
+                    uploadedImageBase64 = null;
+                }
+            }
+
+            // Handle file selection via click
+            fileInput.addEventListener('change', (e) => {
+                resetDocument();
+                const file = e.target.files[0];
+                processFile(file);
+            });
+
+            // Handle drag and drop events
+            ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+                dropArea.addEventListener(eventName, preventDefaults, false);
+            });
+            function preventDefaults(e) {
+                e.preventDefault();
+                e.stopPropagation();
+            }
+            ['dragenter', 'dragover'].forEach(eventName => {
+                dropArea.addEventListener(eventName, () => dropArea.classList.add('drag-over'), false);
+            });
+            ['dragleave', 'drop'].forEach(eventName => {
+                dropArea.addEventListener(eventName, () => dropArea.classList.remove('drag-over'), false);
+            });
+            dropArea.addEventListener('drop', (e) => {
+                resetDocument();
+                const dt = e.dataTransfer;
+                const file = dt.files[0];
+                if (file && file.type.match('image.*') || file.type === 'application/pdf') {
+                    processFile(file);
+                } else {
+                    errorMessage.textContent = '対応していないファイル形式です。画像（JPEG, PNG）またはPDFファイルを選択してください。';
+                    errorMessage.classList.remove('hidden');
+                }
+            }, false);
+
+            // Function to make API call and populate data
+            async function extractAndPopulate() {
+                if (!uploadedImageBase64) {
+                    const messageBox = document.createElement('div');
+                    messageBox.textContent = 'PDFの画像ファイルをアップロードしてください。';
+                    messageBox.className = 'fixed bottom-4 left-1/2 -translate-x-1/2 bg-red-500 text-white px-4 py-2 rounded-lg shadow-lg z-20';
+                    document.body.appendChild(messageBox);
+                    setTimeout(() => messageBox.remove(), 3000);
+                    return;
+                }
+
+                // Show loading state
+                loadingOverlay.classList.remove('hidden');
+                loadingMessage.classList.remove('hidden');
+                extractButton.disabled = true;
+
+                try {
+                    const prompt = "Please extract the following information from the image in a structured JSON format. If a piece of information is not found, return null. The response schema is provided in the generation config.";
+
+                    const payload = {
+                        contents: [
+                            {
+                                role: "user",
+                                parts: [
+                                    { text: prompt },
+                                    {
+                                        inlineData: {
+                                            mimeType: uploadedImageMimeType,
+                                            data: uploadedImageBase64
+                                        }
+                                    }
+                                ]
+                            }
+                        ],
+                        generationConfig: {
+                            responseMimeType: "application/json",
+                            responseSchema: {
+                                type: "OBJECT",
+                                properties: {
+                                    "物件所在地": { "type": "STRING" },
+                                    "地積（公簿）": { "type": "STRING" },
+                                    "地目・現況": { "type": "STRING" },
+                                    "間口・奥行": { "type": "STRING" },
+                                    "道路名称・幅員": { "type": "STRING" },
+                                    "用途地域": { "type": "STRING" },
+                                    "建ぺい率/容積率": { "type": "STRING" },
+                                    "高さ制限": { "type": "STRING" },
+                                    "防火指定": { "type": "STRING" },
+                                    "その他制限": { "type": "STRING" },
+                                    "電気": { "type": "STRING" },
+                                    "ガス": { "type": "STRING" },
+                                    "上下水": { "type": "STRING" },
+                                    "備考": { "type": "STRING" },
+                                    "提出日": { "type": "STRING" }
+                                }
+                            }
+                        }
+                    };
+
+                    const apiKey = "" 
+                    const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+
+                    const response = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (!response.ok) {
+                        throw new Error(`API call failed with status: ${response.status}`);
+                    }
+                    
+                    const result = await response.json();
+
+                    if (result.candidates && result.candidates.length > 0 &&
+                        result.candidates[0].content && result.candidates[0].content.parts &&
+                        result.candidates[0].content.parts.length > 0) {
+                        
+                        const json = result.candidates[0].content.parts[0].text;
+                        const data = JSON.parse(json);
+
+                        // Helper function to get value or 'ー' if data is missing or matches the key
+                        const getValueOrHyphen = (key) => {
+                            const value = data[key];
+                            if (!value || value === null || value.trim() === '' || value.trim() === key) {
+                                return 'ー';
+                            }
+                            return value;
+                        };
+
+                        // Populate the table with extracted data or a hyphen
+                        for (const key in fieldMap) {
+                            fieldMap[key].textContent = getValueOrHyphen(key);
+                        }
+                        
+                        // Handle date format separately without modification
+                        const submissionDate = data['提出日'];
+                        if (submissionDate && submissionDate !== null && submissionDate.trim() !== '' && submissionDate.trim() !== '提出日') {
+                            submissionDateSpan.textContent = `提出日：${submissionDate}`;
+                        } else {
+                            submissionDateSpan.textContent = '提出日：　　　年　　月　　日';
+                        }
+                        
+                        // Update maps based on location
+                        const location = fieldMap['物件所在地'].textContent;
+                        if (location && location !== 'ー') {
+                            maps.forEach(mapId => {
+                                const mapElement = document.getElementById(mapId);
+                                if (mapElement) {
+                                    const currentSrc = mapElement.src;
+                                    const url = new URL(currentSrc);
+                                    url.searchParams.set('q', location);
+                                    mapElement.src = url.toString();
+                                }
+                            });
+                        } else {
+                            maps.forEach(mapId => {
+                                const mapElement = document.getElementById(mapId);
+                                if (mapElement) {
+                                    const currentSrc = mapElement.src;
+                                    const url = new URL(currentSrc);
+                                    url.searchParams.set('q', '');
+                                    mapElement.src = url.toString();
+                                }
+                            });
+                        }
+
+                    } else {
+                        console.error("No candidates found in API response.");
+                        errorMessage.textContent = 'AIが画像から情報を抽出できませんでした。別の画像をお試しください。';
+                        errorMessage.classList.remove('hidden');
+                    }
+                } catch (err) {
+                    console.error("API Error:", err);
+                    errorMessage.textContent = '情報の抽出中にエラーが発生しました。もう一度お試しください。';
+                    errorMessage.classList.remove('hidden');
+                } finally {
+                    // Hide loading state
+                    loadingOverlay.classList.add('hidden');
+                    loadingMessage.classList.add('hidden');
+                    extractButton.disabled = false;
+                }
+            }
+            
+            // Add event listener to the extract button
+            if (extractButton) {
+                extractButton.addEventListener('click', extractAndPopulate);
+            }
+
+            const capturePdfButton = document.getElementById('capture-pdf-button');
+            const page1Element = document.getElementById('page1');
+            const page2Element = document.getElementById('page2');
+
+            // Capture and download PDF
+            if (capturePdfButton) {
+                capturePdfButton.addEventListener('click', async () => {
+                    const { jsPDF } = window.jspdf;
+
+                    const messageBox = document.createElement('div');
+                    messageBox.textContent = 'PDFを生成中です...';
+                    messageBox.className = 'fixed bottom-4 left-1/2 -translate-x-1/2 bg-blue-500 text-white px-4 py-2 rounded-lg shadow-lg';
+                    document.body.appendChild(messageBox);
+
+                    try {
+                        // PDFをA3横向きで生成
+                        const pdf = new jsPDF('l', 'pt', 'a3', true);
+                        const pdfWidth = pdf.internal.pageSize.getWidth();
+                        const pdfHeight = pdf.internal.pageSize.getHeight();
+                        
+                        const captureWidth1 = page1Element.offsetWidth;
+                        const canvas1 = await html2canvas(page1Element, {
+                            scale: 2,
+                            useCORS: true,
+                            width: captureWidth1,
+                            height: page1Element.scrollHeight,
+                        });
+                        const imgData1 = canvas1.toDataURL('image/png');
+                        const imgWidth1 = canvas1.width;
+                        const imgHeight1 = canvas1.height;
+                        const ratio1 = Math.min(pdfWidth / imgWidth1, pdfHeight / imgHeight1);
+                        const newWidth1 = imgWidth1 * ratio1;
+                        const newHeight1 = imgHeight1 * ratio1;
+                        pdf.addImage(imgData1, 'PNG', (pdfWidth - newWidth1) / 2, (pdfHeight - newHeight1) / 2, newWidth1, newHeight1);
+
+                        pdf.addPage();
+                        
+                        const captureWidth2 = page2Element.offsetWidth;
+                        const canvas2 = await html2canvas(page2Element, {
+                            scale: 2,
+                            useCORS: true,
+                            width: captureWidth2,
+                            height: page2Element.scrollHeight,
+                        });
+                        const imgData2 = canvas2.toDataURL('image/png');
+                        const imgWidth2 = canvas2.width;
+                        const imgHeight2 = canvas2.height;
+                        const ratio2 = Math.min(pdfWidth / imgWidth2, pdfHeight / imgHeight2);
+                        const newWidth2 = imgWidth2 * ratio2;
+                        const newHeight2 = imgHeight1 * ratio2;
+                        pdf.addImage(imgData2, 'PNG', (pdfWidth - newWidth2) / 2, (pdfHeight - newHeight2) / 2, newWidth2, newHeight2);
+
+                        pdf.save('development-plan-a3.pdf');
+
+                        messageBox.textContent = 'PDFが正常に生成されました。';
+                        messageBox.classList.remove('bg-blue-500');
+                        messageBox.classList.add('bg-green-500');
+                        setTimeout(() => messageBox.remove(), 3000);
+
+                    } catch (err) {
+                        console.error("PDF作成エラー:", err);
+                        const errorMessage = document.createElement('div');
+                        errorMessage.textContent = 'PDFの生成中にエラーが発生しました。';
+                        errorMessage.className = 'fixed bottom-4 left-1/2 -translate-x-1/2 bg-red-500 text-white px-4 py-2 rounded-lg shadow-lg z-20';
+                        document.body.appendChild(errorMessage);
+                        setTimeout(() => errorMessage.remove(), 3000);
+                    }
+                });
+            }
+        });
+    </script>
+</body>
+</html>
